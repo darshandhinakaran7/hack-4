@@ -1,0 +1,157 @@
+'use strict';
+
+/**
+ * Pure logic for StadiumMind's fan assistant.
+ * Kept dependency-free and side-effect-free so it can be unit tested
+ * directly and reused by both the server (fallback path) and any future client.
+ */
+
+const SUPPORTED_LANGS = ['en', 'es', 'fr', 'ar', 'ja'];
+
+const RESPONSES = {
+  greeting: {
+    en: 'Hi! I can help with directions, food, restrooms, accessibility, or transport. What do you need?',
+    es: '¡Hola! Puedo ayudarte con direcciones, comida, baños, accesibilidad o transporte.',
+    fr: "Bonjour ! Je peux vous aider pour l'orientation, la nourriture, les toilettes ou le transport.",
+    ar: 'مرحبًا! يمكنني مساعدتك في الاتجاهات أو الطعام أو الحمامات أو النقل.',
+    ja: 'こんにちは。道案内、飲食、お手洗い、交通についてお手伝いできます。',
+  },
+  navigation: {
+    en: 'Nearest gate to Section 214 is Gate C, 90 seconds via the east concourse. Flow: moderate.',
+    es: 'La puerta más cercana a la Sección 214 es la Puerta C, a 90 segundos. Flujo: moderado.',
+    fr: 'La porte la plus proche est la Porte C, à 90 secondes. Flux : modéré.',
+    ar: 'أقرب بوابة هي البوابة C، على بعد 90 ثانية. الازدحام: متوسط.',
+    ja: '最寄りゲートはゲートCで90秒です。混雑度:中程度。',
+  },
+  food: {
+    en: 'Closest stalls: Grill Co. and Noodle Bar, 2 minutes away, level 1 concourse.',
+    es: 'Puestos más cercanos: Grill Co. y Noodle Bar, a 2 minutos.',
+    fr: 'Stands les plus proches : Grill Co. et Noodle Bar, à 2 minutes.',
+    ar: 'أقرب أكشاك: Grill Co. و Noodle Bar، على بعد دقيقتين.',
+    ja: '最寄りはGrill CoとNoodle Bar、徒歩2分です。',
+  },
+  restroom: {
+    en: 'Nearest restroom is 30m past the Grill Co. stand. Wait: under 3 minutes.',
+    es: 'El baño más cercano está a 30m del puesto Grill Co. Espera: menos de 3 min.',
+    fr: 'Toilettes les plus proches à 30m du stand Grill Co. Attente : moins de 3 min.',
+    ar: 'أقرب حمام على بعد 30 مترًا. الانتظار: أقل من 3 دقائق.',
+    ja: '最寄りのお手洗いは30m先です。待ち時間3分未満。',
+  },
+  accessible: {
+    en: 'Use the step-free entrance at Gate C, then the Level 2 elevator near Section 210.',
+    es: 'Usa la entrada sin escalones en la Puerta C, luego el ascensor del Nivel 2.',
+    fr: "Utilisez l'entrée sans marches à la Porte C, puis l'ascenseur du niveau 2.",
+    ar: 'استخدم المدخل الخالي من الدرجات عند البوابة C، ثم مصعد المستوى 2.',
+    ja: 'ゲートCの段差なし入口からレベル2エレベーターへ。',
+  },
+  transport: {
+    en: 'Shuttles depart North Plaza every 8 minutes. Current wait: 6 min. Leave 10 min after final whistle.',
+    es: 'Los autobuses salen cada 8 min. Espera: 6 min.',
+    fr: 'Navettes toutes les 8 minutes. Attente : 6 min.',
+    ar: 'تغادر الحافلات كل 8 دقائق. الانتظار: 6 دقائق.',
+    ja: 'シャトルは8分ごと出発、待ち時間6分。',
+  },
+  fallback: {
+    en: 'I can help with gates, food, restrooms, accessibility, or transport — try a quick option.',
+    es: 'Puedo ayudarte con puertas, comida, baños o transporte.',
+    fr: 'Je peux vous aider pour les portes, la nourriture ou le transport.',
+    ar: 'يمكنني المساعدة في البوابات أو الطعام أو النقل.',
+    ja: 'ゲート、飲食、交通などお手伝いできます。',
+  },
+};
+
+const KEYWORD_MAP = [
+  [['gate', 'nearest', 'entrance', 'puerta', 'porte', 'بوابة', 'ゲート'], 'navigation'],
+  [['food', 'eat', 'hungry', 'comida', 'nourriture', 'طعام', '食'], 'food'],
+  [['restroom', 'bathroom', 'toilet', 'baño', 'toilettes', 'حمام', 'トイレ'], 'restroom'],
+  [['accessible', 'wheelchair', 'disab', 'accesib', 'إعاقة', 'アクセシ'], 'accessible'],
+  [['transport', 'shuttle', 'bus', 'metro', 'train', 'transporte', 'navette', 'نقل', 'シャトル'], 'transport'],
+];
+
+/**
+ * Detects a fan-assistant intent from free text.
+ * @param {string} text
+ * @returns {string} one of: navigation | food | restroom | accessible | transport | fallback
+ */
+function detectIntent(text) {
+  if (typeof text !== 'string' || text.trim() === '') return 'fallback';
+  const lower = text.toLowerCase();
+  for (const [words, intent] of KEYWORD_MAP) {
+    if (words.some((w) => lower.includes(w))) return intent;
+  }
+  return 'fallback';
+}
+
+/**
+ * Normalizes a language code to a supported one, defaulting to English.
+ * @param {string} lang
+ */
+function normalizeLang(lang) {
+  return SUPPORTED_LANGS.includes(lang) ? lang : 'en';
+}
+
+/**
+ * Returns the canned rule-based reply for an intent + language.
+ * Used as the offline/no-API-key fallback path.
+ */
+function fallbackReply(text, lang) {
+  const intent = detectIntent(text);
+  const safeLang = normalizeLang(lang);
+  return { intent, reply: RESPONSES[intent][safeLang] };
+}
+
+/**
+ * Classifies a gate occupancy percentage into a congestion tier.
+ * @param {number} value 0-100
+ * @returns {'low'|'med'|'high'}
+ */
+function levelFor(value) {
+  if (typeof value !== 'number' || Number.isNaN(value)) return 'low';
+  if (value < 45) return 'low';
+  if (value < 75) return 'med';
+  return 'high';
+}
+
+/**
+ * Maps a congestion tier to a CSS custom property reference.
+ */
+function colorFor(level) {
+  if (level === 'low') return 'var(--cyan)';
+  if (level === 'med') return 'var(--gold)';
+  return 'var(--crimson)';
+}
+
+/**
+ * Strips control characters and caps length to keep user input safe
+ * and bounded before it ever reaches a prompt, a DOM node, or a log line.
+ */
+function sanitizeInput(text, maxLen = 400) {
+  if (typeof text !== 'string') return '';
+  // eslint-disable-next-line no-control-regex
+  const stripped = text.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '');
+  return stripped.slice(0, maxLen).trim();
+}
+
+/**
+ * Strictly checks whether a language code is one of the supported set.
+ * Unlike normalizeLang (which silently defaults), this is used at the
+ * server boundary so unsupported/malicious values are rejected outright
+ * rather than coerced — untrusted input should never silently pass through
+ * into a Gen AI prompt.
+ */
+function isSupportedLang(lang) {
+  return SUPPORTED_LANGS.includes(lang);
+}
+
+module.exports = {
+  SUPPORTED_LANGS,
+  RESPONSES,
+  KEYWORD_MAP,
+  detectIntent,
+  normalizeLang,
+  isSupportedLang,
+  fallbackReply,
+  levelFor,
+  colorFor,
+  sanitizeInput,
+};

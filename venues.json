@@ -1,0 +1,12 @@
+'use strict';
+
+const { sendJSON } = require('../lib/http-helpers');
+
+const ANTHROPIC_API_KEY = process.env.ANTHROPIC_API_KEY || '';
+
+module.exports = (req, res) => {
+  if (req.method !== 'GET') {
+    return sendJSON(res, 405, { error: 'Method not allowed' });
+  }
+  sendJSON(res, 200, { mode: ANTHROPIC_API_KEY ? 'genai' : 'fallback' });
+};

@@ -1,0 +1,20 @@
+{
+  "name": "stadiummind",
+  "version": "1.0.0",
+  "description": "One GenAI layer for fan assistance, crowd operations, and sustainability at World Cup stadiums. PromptWars Challenge 04.",
+  "main": "server.js",
+  "engines": {
+    "node": "20.x"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test test/*.test.js",
+    "test:coverage": "node --test --experimental-test-coverage test/*.test.js",
+    "lint": "eslint . --ext .js"
+  },
+  "license": "MIT",
+  "dependencies": {},
+  "devDependencies": {
+    "eslint": "^8.57.0"
+  }
+}
